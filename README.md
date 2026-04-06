@@ -5,10 +5,12 @@ StudyFlow Webアプリと連携して、タイマー中に禁止アプリを最�
 ## 主な機能
 
 - CustomTkinter GUIでロック状態・ホワイトリスト・ブロックリストを管理
+- 実行中アプリ一覧をチェックボックスで選んで一括適用（App List Picker）
 - FastAPIサーバーで `/start` `/stop` `/status` を提供
 - 1秒ごとのアクティブウィンドウ監視
 - JSON (`settings.json`) への設定保存
 - LAN経由の解除: `http://<PCのIP>:8000/stop`
+- StudyFlow のタイマー状態をトークン認証付きで同期して自動ON/OFF
 
 ## 重要な安全設計
 
@@ -47,6 +49,43 @@ python main.py
 ```ts
 await fetch("http://localhost:8000/start", { method: "POST" });
 ```
+
+## StudyFlow タイマー連携（Googleログイン利用）
+
+### 1) StudyFlow 側（このリポジトリ）
+
+追加済みAPI:
+
+- `GET /api/device-lock/token`
+  - WebでGoogleログイン済みのユーザー向けに Device Lock 用トークンを発行
+- `GET /api/device-lock/timer-status`
+  - `Authorization: Bearer <token>` でタイマー稼働状態を返却
+
+必要環境変数（未設定なら `NEXTAUTH_SECRET` を利用）:
+
+- `DEVICE_LOCK_SECRET`
+
+### 2) Windowsアプリ側
+
+GUI の `StudyFlow Sync` セクションで以下を設定:
+
+- `Enable sync` を ON
+- `Status API URL` に StudyFlow の `.../api/device-lock/timer-status`
+- `Device token` に `.../api/device-lock/token` で取得した token
+- `Poll(s)` を 5 などに設定して保存
+
+これで StudyFlow 側でタイマーが動作中ならロックON、停止でロックOFFに同期します。
+
+## Defender / SmartScreen 対応
+
+GUI から次を実行できます。
+
+- `Open SmartScreen Settings`
+- `Open Defender App`
+- `Unblock EXE in App Folder`
+- `Add Defender Exclusion (Admin)`
+
+初回配布時に起動がブロックされる場合、この順で対処してください。
 
 ## PyInstaller で .exe 化
 
