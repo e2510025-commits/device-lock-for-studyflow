@@ -57,3 +57,24 @@ pyinstaller --noconfirm --onefile --windowed --name studyflow-lock main.py
 生成物:
 
 - `dist/studyflow-lock.exe`
+
+## Release から即ダウンロード（自動ビルド）
+
+このリポジトリは、タグ push だけで Windows 配布物を自動作成して Release に添付します。
+
+- `studyflow-lock.exe`（ポータブル実行ファイル）
+- `StudyFlow-Device-Lock-portable.zip`（zip版）
+- `StudyFlow-Device-Lock-Setup.exe`（インストーラー）
+
+ワークフロー定義:
+
+- `.github/workflows/release.yml`
+
+リリース手順:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+これで GitHub Actions がビルドし、Release ページに exe / installer が添付されます。

@@ -1,0 +1,69 @@
+name: Build and Release Windows App
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Build EXE with PyInstaller
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name studyflow-lock --collect-data customtkinter main.py
+
+      - name: Create portable zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/studyflow-lock.exe -DestinationPath dist/StudyFlow-Device-Lock-portable.zip -Force
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+
+      - name: Upload CI artifacts (manual run)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: studyflow-device-lock-windows
+          path: |
+            dist/studyflow-lock.exe
+            dist/StudyFlow-Device-Lock-portable.zip
+            installer-dist/StudyFlow-Device-Lock-Setup.exe
+
+      - name: Create GitHub Release and upload assets (tag push)
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/studyflow-lock.exe
+            dist/StudyFlow-Device-Lock-portable.zip
+            installer-dist/StudyFlow-Device-Lock-Setup.exe
