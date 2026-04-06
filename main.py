@@ -29,6 +29,8 @@ SW_MINIMIZE = 6
 
 BASE_DIR = Path(__file__).resolve().parent
 SETTINGS_PATH = BASE_DIR / "settings.json"
+GITHUB_REPO = "e2510025-commits/device-lock-for-studyflow"
+CURRENT_VERSION = "1.1.0"
 
 
 @dataclass
@@ -72,6 +74,7 @@ class AppSettings:
     studyflow_status_url: str = "http://localhost:3000/api/device-lock/timer-status"
     studyflow_token: str = ""
     studyflow_poll_seconds: int = 5
+    auto_check_updates: bool = True
 
 
 class StartPayload(BaseModel):
@@ -134,6 +137,7 @@ class LockController:
                 or "http://localhost:3000/api/device-lock/timer-status",
                 studyflow_token=str(data.get("studyflow_token", "")).strip(),
                 studyflow_poll_seconds=max(2, int(data.get("studyflow_poll_seconds", 5) or 5)),
+                auto_check_updates=bool(data.get("auto_check_updates", True)),
             )
             return loaded
         except (json.JSONDecodeError, OSError, TypeError):
@@ -167,6 +171,12 @@ class LockController:
             self.settings.studyflow_poll_seconds = max(2, int(poll_seconds or 5))
             self._save_settings()
             self.last_action = "StudyFlow sync settings saved"
+
+    def save_update_settings(self, auto_check_updates: bool) -> None:
+        with self._state_lock:
+            self.settings.auto_check_updates = auto_check_updates
+            self._save_settings()
+            self.last_action = "Update settings saved"
 
     def merge_process_selection(self, allow_names: list[str], block_names: list[str]) -> None:
         allow = self._normalize_name_list(allow_names)
@@ -559,6 +569,8 @@ class LockApp(ctk.CTk):
         self.active_var = ctk.StringVar(value="Active app: -")
         self.last_action_var = ctk.StringVar(value="Last action: Idle")
         self.sync_var = ctk.StringVar(value="StudyFlow Sync: OFF")
+        self.update_var = ctk.StringVar(value=f"Version: v{CURRENT_VERSION}")
+        self.last_release_info: Optional[dict[str, Any]] = None
 
         top = ctk.CTkFrame(self)
         top.pack(fill="x", padx=16, pady=16)
@@ -584,6 +596,33 @@ class LockApp(ctk.CTk):
         )
         ctk.CTkLabel(status_frame, textvariable=self.sync_var, font=("Segoe UI", 14)).pack(
             anchor="w", padx=14, pady=(0, 12)
+        )
+        ctk.CTkLabel(status_frame, textvariable=self.update_var, font=("Segoe UI", 14)).pack(
+            anchor="w", padx=14, pady=(0, 12)
+        )
+
+        update_frame = ctk.CTkFrame(self)
+        update_frame.pack(fill="x", padx=16, pady=(0, 8))
+        ctk.CTkLabel(update_frame, text="Updates", font=("Segoe UI", 15, "bold")).pack(
+            anchor="w", padx=12, pady=(10, 8)
+        )
+        update_row = ctk.CTkFrame(update_frame)
+        update_row.pack(fill="x", padx=10, pady=(0, 10))
+        self.auto_update_check_var = ctk.BooleanVar(value=controller.settings.auto_check_updates)
+        ctk.CTkCheckBox(
+            update_row,
+            text="Auto check on startup",
+            variable=self.auto_update_check_var,
+            command=self._save_update_settings,
+        ).pack(side="left", padx=8, pady=8)
+        ctk.CTkButton(update_row, text="Check now", command=lambda: self._check_for_updates(True)).pack(
+            side="left", padx=8, pady=8
+        )
+        ctk.CTkButton(update_row, text="Update now", command=self._update_now).pack(
+            side="left", padx=8, pady=8
+        )
+        ctk.CTkButton(update_row, text="Open Releases", command=self._open_release_page).pack(
+            side="left", padx=8, pady=8
         )
 
         buttons_frame = ctk.CTkFrame(self)
@@ -699,6 +738,8 @@ class LockApp(ctk.CTk):
 
         self._load_lists_into_gui()
         self._refresh_ui()
+        if controller.settings.auto_check_updates:
+            self.after(1000, lambda: self._check_for_updates(False))
 
     def reload_all_settings(self) -> None:
         self._load_lists_into_gui()
@@ -731,6 +772,86 @@ class LockApp(ctk.CTk):
             token=self.sync_token_var.get().strip(),
             poll_seconds=poll_seconds,
         )
+
+    def _save_update_settings(self) -> None:
+        controller.save_update_settings(bool(self.auto_update_check_var.get()))
+
+    @staticmethod
+    def _parse_version(version_text: str) -> tuple[int, ...]:
+        clean = version_text.strip().lower().lstrip("v")
+        parts: list[int] = []
+        for p in clean.split("."):
+            try:
+                parts.append(int(p))
+            except ValueError:
+                parts.append(0)
+        return tuple(parts)
+
+    def _fetch_latest_release(self) -> Optional[dict[str, Any]]:
+        url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+        try:
+            response = requests.get(url, timeout=6, headers={"User-Agent": "studyflow-lock-updater"})
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException:
+            return None
+
+    def _check_for_updates(self, show_message: bool) -> None:
+        release = self._fetch_latest_release()
+        if not release:
+            if show_message:
+                controller.last_action = "Update check failed"
+            return
+
+        self.last_release_info = release
+        latest_tag = str(release.get("tag_name", "")).strip() or "unknown"
+        is_newer = self._parse_version(latest_tag) > self._parse_version(CURRENT_VERSION)
+        if is_newer:
+            self.update_var.set(f"Version: v{CURRENT_VERSION} (new: {latest_tag})")
+            if show_message:
+                controller.last_action = f"Update available: {latest_tag}"
+        else:
+            self.update_var.set(f"Version: v{CURRENT_VERSION} (latest)")
+            if show_message:
+                controller.last_action = "Already latest"
+
+    def _update_now(self) -> None:
+        if not self.last_release_info:
+            self._check_for_updates(True)
+        release = self.last_release_info
+        if not release:
+            controller.last_action = "Could not fetch release info"
+            return
+
+        setup_url = ""
+        for asset in release.get("assets", []):
+            name = str(asset.get("name", ""))
+            if name.lower().endswith("setup.exe"):
+                setup_url = str(asset.get("browser_download_url", ""))
+                break
+
+        if not setup_url:
+            controller.last_action = "Installer asset not found"
+            return
+
+        downloads = Path.home() / "Desktop" / "StudyFlow-Downloads"
+        downloads.mkdir(parents=True, exist_ok=True)
+        installer_path = downloads / "StudyFlow-Device-Lock-Setup-latest.exe"
+
+        try:
+            with requests.get(setup_url, stream=True, timeout=30) as r:
+                r.raise_for_status()
+                with installer_path.open("wb") as f:
+                    for chunk in r.iter_content(chunk_size=8192):
+                        if chunk:
+                            f.write(chunk)
+            os.startfile(str(installer_path))
+            controller.last_action = "Launched installer. Complete setup and restart app."
+        except (requests.RequestException, OSError):
+            controller.last_action = "Failed to download/launch installer"
+
+    def _open_release_page(self) -> None:
+        webbrowser.open(f"https://github.com/{GITHUB_REPO}/releases")
 
     def _open_smartscreen_settings(self) -> None:
         os.startfile("ms-settings:windowsdefender-appbrowser")

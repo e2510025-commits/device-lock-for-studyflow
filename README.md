@@ -11,6 +11,7 @@ StudyFlow Webアプリと連携して、タイマー中に禁止アプリを最�
 - JSON (`settings.json`) への設定保存
 - LAN経由の解除: `http://<PCのIP>:8000/stop`
 - StudyFlow のタイマー状態をトークン認証付きで同期して自動ON/OFF
+- GitHub Release の自動更新チェックとワンクリック更新
 
 ## 重要な安全設計
 
@@ -86,6 +87,16 @@ GUI から次を実行できます。
 - `Add Defender Exclusion (Admin)`
 
 初回配布時に起動がブロックされる場合、この順で対処してください。
+
+## アップデートを楽にする
+
+アプリ内の `Updates` セクションで次が使えます。
+
+- `Auto check on startup` を ON: 起動時に最新リリースを自動確認
+- `Check now`: 手動確認
+- `Update now`: 最新インストーラーを自動ダウンロードして起動
+
+これで毎回GitHubページに行かなくても更新できます。
 
 ## PyInstaller で .exe 化
 
